@@ -45,6 +45,7 @@ data-service停止掉主集群写入。在data-service重启之前，写入会�
 - DS保证一个batch里的数据顺序
   - 对于HbaseClient，通过时间戳字段，可以保证batch插入数据一致
   - 对于Phoenix SQl方式，同一个batch里面同时包含upsert和delete时，执行batch操作不能保证数据一致性，因此会将一个batch里的upsert和delete操作分开
+- DS保证graceful stop
 - Dispatch任务根据tableName+rowkey作为partition key，保证同一行数据分发到同一个partition中，保证数据一致
 - 存在的一致性漏洞
   - DS服务多实例部署，不能保证实例之间的数据一致性，即batch之间数据一致性。这种场景需要业务方关注。DS服务无法保证在极短时间内的两条数据的正确性。
