@@ -9,7 +9,7 @@
 > - Phoenix sql一个batch可能包含多个表的upsert/delete操作
 # 方案调研
 [Hbase热备](https://github.com/JasonChoi27/works/blob/master/resources/HBase备份方案.pdf)
-# 实现细节
+##方案四
 所有写入都走data-service的前提下，data-service操作主集群写成功后发送"binlog"到kafka。 另外一个flink的job实时接收去入backup集群。
 #### 好处
 - 简单, 无论是data-service的改造还是flink程序都不复杂。所有过程都是可控的，发送kafka也不会对性能造成影响
@@ -20,14 +20,25 @@
 #### 坏处
 - 延迟可能会由秒级别，降低到10秒／分钟级别
 - 依赖data-service
-- 要处理好性能和一致性问题, 多partition的情况下，怎么保证一致性.
+- 要处理好性能和一致性问题, 多partition的情况下，怎么保证一致性？
+# 实现细节
 ## DS入主库并写kafka
-
-## flink任务消息kafka完成备库数据写入
-
+- 业务调用DS接口批量插入数据，DS服务入主库的同时将数据插入kafka消息队列
+  - 入主库失败，则接口返回失败
+  - 入主库成功，但入kafka失败，则保存数据并告警，收到告警之后进行补偿
+- kafka topic只有一个partition（为了数据一致性）
+  - 业务量：每天小于100万个batch，每个batch最多1000条数据
+## flink任务消费kafka完成备库数据写入
+- Dispatch任务进行消息分发，将单partition的数据分发到多partition
+- 入备库任务，将分发后的数据组成patch入库（patch中要区分upsert和delete），同时发出验证消息至kafka
+- 验证任务，比对DS入kafka的数据与flink入备库的验证消息之间的一致性，不一致时告警，进行补偿
+  - 借助Redis，flink消费验证消息时将数据保存至redis
+  - 消费DS消息时进行比对
+（由于flink checkpoint机制有数据重放，task失败时可能会多次插入redis，导致验证程序存在误告警）
 ## 主备切换
 
-# 数据一致性
+# 数据一致性问题
+- Phoenix SQl方式中，同一个batch里面同时包含upsert和delete时，执行batch操作不能保证数据一致性，因此会将一个batch里的upsert和delete操作分开
 
 # 辅助工具
 ## flink任务比对消息并告警
